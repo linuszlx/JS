@@ -1,1 +1,398 @@
-const EMPTY_RPIDS=new Set(["1000019","1420002","1120000"]),HOME_RPID="1000002",WATERFALL_RPID="1000029",TRIP_BANNER_RPID="1370126",FAMILY_RPID="1370279",HISTORY_RPID="1011058",MINE_RPID="1100001",FLIGHT_RPID="1060060",EMPTY_PAYLOAD=new Uint8Array([10,0,16,0,32,0]),MINE_PROMOTION_NAMES=["我的页面-会员卡片V3","我的页-腰部banner第四帧","礼金中心","票券权益","特价专区-个人中心","机票-31-推荐管",],MINE_PROMOTION_GROUP_IDS=new Set([111402,111403,111404]);function readVarint(e,t){let r=0,n=0;for(;t<e.length&&n<=56;){let o=e[t++];if(r+=(127&o)*Math.pow(2,n),(128&o)==0)return{value:r,pos:t};n+=7}return null}function encodeVarint(e){let t=[],r=e;for(;r>=128;)t.push(r%128|128),r=Math.floor(r/128);return t.push(r),new Uint8Array(t)}function concatBytes(e){let t=0;for(let r of e)t+=r.length;let n=new Uint8Array(t),o=0;for(let i of e)n.set(i,o),o+=i.length;return n}function parseMessage(e){try{let t=0,r=[];for(;t<e.length;){let n=t,o=readVarint(e,t);if(!o)return null;let i=o.value;t=o.pos;let a=Math.floor(i/8),s=7&i;if(0===a||![0,1,2,5].includes(s))return null;if(0===s){let l=readVarint(e,t);if(!l)return null;t=l.pos,r.push({field:a,wire:s,raw:e.slice(n,t)});continue}if(1===s){if(t+8>e.length)return null;t+=8,r.push({field:a,wire:s,raw:e.slice(n,t)});continue}if(5===s){if(t+4>e.length)return null;t+=4,r.push({field:a,wire:s,raw:e.slice(n,t)});continue}let c=readVarint(e,t);if(!c)return null;let u=c.value;if(t=c.pos,u<0||t+u>e.length)return null;let d=e.slice(t,t+u);t+=u,r.push({field:a,wire:s,raw:e.slice(n,t),data:d,dirty:!1})}return r}catch(f){return null}}function encodeMessage(e){let t=[];for(let r of e)2===r.wire&&r.dirty?(t.push(encodeVarint(8*r.field+2)),t.push(encodeVarint(r.data.length)),t.push(r.data)):t.push(r.raw);return concatBytes(t)}function utf8Bytes(e){let t=[];for(let r=0;r<e.length;r++){let n=e.charCodeAt(r);n<128?t.push(n):n<2048?(t.push(192|n>>6),t.push(128|63&n)):n>=55296&&n<=56319&&r+1<e.length?(n=65536+(n-55296<<10)+(e.charCodeAt(++r)-56320),t.push(240|n>>18),t.push(128|n>>12&63),t.push(128|n>>6&63),t.push(128|63&n)):(t.push(224|n>>12),t.push(128|n>>6&63),t.push(128|63&n))}return new Uint8Array(t)}function bytesContains(e,t){let r="string"==typeof t?utf8Bytes(t):t;if(!r.length||r.length>e.length)return!1;outer:for(let n=0;n<=e.length-r.length;n++){for(let o=0;o<r.length;o++)if(e[n+o]!==r[o])continue outer;return!0}return!1}function containsAny(e,t){for(let r of t)if(bytesContains(e,r))return!0;return!1}function bytesEqualAscii(e,t){if(!e||e.length!==t.length)return!1;for(let r=0;r<t.length;r++)if(e[r]!==t.charCodeAt(r))return!1;return!0}function directFieldEqualsAscii(e,t,r){return!!e&&e.some(e=>e.field===t&&2===e.wire&&bytesEqualAscii(e.data,r))}function directFieldAscii(e,t){if(!e)return null;for(let r of e){if(r.field!==t||2!==r.wire)continue;let n="";for(let o of r.data){if(o<32||o>126)return null;n+=String.fromCharCode(o)}return n}return null}function bytesToUtf8(e){if("undefined"!=typeof TextDecoder)try{return new TextDecoder("utf-8").decode(e)}catch(t){}let r="",n=0;for(;n<e.length;){let o=e[n++];if(o<128)r+=String.fromCharCode(o);else if((224&o)==192){if(n>=e.length)return null;r+=String.fromCharCode((31&o)<<6|63&e[n++])}else if((240&o)==224){if(n+1>=e.length)return null;let i;r+=String.fromCharCode((15&o)<<12|(63&e[n++])<<6|63&e[n++])}else{if((248&o)!=240||n+2>=e.length)return null;let a=e[n++],s,l=(7&o)<<18|(63&a)<<12|(63&e[n++])<<6|63&e[n++];l-=65536,r+=String.fromCharCode(55296+(l>>10),56320+(1023&l))}}return r}function replaceTopField7(e,t){let r=parseMessage(e);if(!r)return{bytes:e,count:0};let n=!1;for(let o of r)7===o.field&&2===o.wire&&(o.data=t,o.dirty=!0,n=!0);return{bytes:n?encodeMessage(r):e,count:n?1:0}}function removeMatchingNodes(e,t,r=0){if(r>12)return{bytes:e,count:0};let n=parseMessage(e);if(!n)return{bytes:e,count:0};let o=[],i=0,a=!1;for(let s of n){let l=s;if(2===l.wire){let c=parseMessage(l.data);if(t(l.field,l.data,c)){i++,a=!0;continue}if(c){let u=removeMatchingNodes(l.data,t,r+1);u.count>0&&(l={...l,data:u.bytes,dirty:!0},i+=u.count,a=!0)}}o.push(l)}return{bytes:a?encodeMessage(o):e,count:i}}function transformTopField7(e,t){let r=parseMessage(e);if(!r)return{bytes:e,count:0};let n=!1,o=0;for(let i of r){if(7!==i.field||2!==i.wire)continue;let a=t(i.data);(a.count>0||a.bytes!==i.data)&&(i.data=a.bytes,i.dirty=!0,o+=a.count,n=!0)}return{bytes:n?encodeMessage(r):e,count:o}}function jsonFromBytes(e){let t=bytesToUtf8(e);if(!t||"{"!==t[0]&&"["!==t[0])return null;try{return JSON.parse(t)}catch(r){return null}}function directCardNameMatches(e,t){if(!e)return!1;for(let r of e){if(8!==r.field||2!==r.wire)continue;let n=parseMessage(r.data);if(n)for(let o of n){if(3!==o.field||2!==o.wire)continue;let i=bytesToUtf8(o.data);if(i&&-1!==t.indexOf(i))return!0}}return!1}function directCardJsonMatches(e,t){if(!e)return!1;for(let r of e){if(8!==r.field||2!==r.wire)continue;let n=parseMessage(r.data);if(n)for(let o of n){if(7!==o.field||2!==o.wire)continue;let i=jsonFromBytes(o.data);if(i&&t(i))return!0}}return!1}function isHomePromotionCard(e){if(!e||"object"!=typeof e)return!1;let t=String(e.serviceTrack||""),r=String(e.serviceName||""),n="";try{n=JSON.stringify(e)}catch(o){}return/^advert_/i.test(t)||/\/fs\/advert\//i.test(n)||/"advertId"\s*:/i.test(n)||r.includes("广告位-")||r.includes("娱乐运营活动")}function isHomePromotionGroup(e){if(!e||"object"!=typeof e)return!1;let t=Number(e.groupStyle),r=String(e.dataSource||"").toUpperCase(),n=String(e.groupTitle||e.title||"");return"ADVERT"===r||1009===t||"中秋国庆活动"===n}function cleanHomeJsonObject(e){let t=!1;if(Array.isArray(e)){for(let r of e)t=cleanHomeJsonObject(r)||t;return t}if(!e||"object"!=typeof e)return!1;if(Array.isArray(e.groupList)){let n=e.groupList.length;e.groupList=e.groupList.filter(e=>!isHomePromotionGroup(e)),t=e.groupList.length!==n||t}if(Array.isArray(e.cardList)){let o=e.cardList.length;e.cardList=e.cardList.filter(e=>!isHomePromotionCard(e)),t=e.cardList.length!==o||t}for(let i of Object.keys(e))t=cleanHomeJsonObject(e[i])||t;return t}function rewriteJsonFields(e,t,r=0){if(r>12)return{bytes:e,count:0};let n=parseMessage(e);if(!n)return{bytes:e,count:0};let o=!1,i=0;for(let a of n){if(2!==a.wire)continue;let s=!1;if(a.data.length>=2&&(123===a.data[0]||91===a.data[0])){let l=bytesToUtf8(a.data);if(l)try{let c=JSON.parse(l);t(c)&&(a.data=utf8Bytes(JSON.stringify(c)),a.dirty=!0,o=!0,i++,s=!0)}catch(u){}}if(!s&&parseMessage(a.data)){let d=rewriteJsonFields(a.data,t,r+1);d.count>0&&(a.data=d.bytes,a.dirty=!0,o=!0,i+=d.count)}}return{bytes:o?encodeMessage(n):e,count:i}}function cleanHomePayload(e){let t=["机上闭门购虚拟卡片","机上内购-weex包更新虚拟卡片","无行程机票直销卡片8.4.7","中秋国庆活动","回归礼包_无行程首页底部条",],r=removeMatchingNodes(e,(e,r,n)=>5===e&&!!n&&(!!(directFieldEqualsAscii(n,37,"ADVERT")||directCardNameMatches(n,t))||directCardJsonMatches(n,e=>e&&-1!==[111450,111353].indexOf(Number(e.groupId))))),n=rewriteJsonFields(r.bytes,cleanHomeJsonObject);return{bytes:n.bytes,count:r.count+n.count}}function cleanWaterfallPayload(e){let t=["瀑布流_特价机票","瀑布流_酒店","瀑布流_租车卡片","瀑布流_权益","瀑布流_今日热议","瀑布流_城市攻略","瀑布流_景点攻略","瀑布流_附近底部跳转",];return removeMatchingNodes(e,(e,r)=>8===e&&containsAny(r,t))}function cleanTripBannerPayload(e){return removeMatchingNodes(e,(e,t)=>8===e&&(bytesContains(t,"付费会员")||bytesContains(t,"更早历史行程待解锁")))}function cleanHistoryPayload(e){return removeMatchingNodes(e,(e,t)=>11===e&&bytesContains(t,"历史行程容量剩余")&&bytesContains(t,"付费会员"))}function cleanFlightPayload(e){return removeMatchingNodes(e,(e,t)=>12===e&&bytesContains(t,"付费会员"))}function cleanFamilyMessage(e,t=0){if(t>12)return{bytes:e,count:0};let r=parseMessage(e);if(!r)return{bytes:e,count:0};let n=r.some(e=>1===e.field&&2===e.wire&&bytesContains(e.data,"可免费试用30天")&&bytesContains(e.data,"payMember")),o=r.some(e=>2===e.field&&2===e.wire&&bytesContains(e.data,"添加家人并开启守护")&&bytesContains(e.data,"payMember"));if(n&&o){let i=[],a=0;for(let s of r){let l=1===s.field&&2===s.wire&&bytesContains(s.data,"可免费试用30天")&&bytesContains(s.data,"payMember"),c=2===s.field&&2===s.wire&&bytesContains(s.data,"添加家人并开启守护")&&bytesContains(s.data,"payMember");if(l||c){a++;continue}i.push(s)}return{bytes:encodeMessage(i),count:a}}let u=!1,d=0;for(let f of r){if(2!==f.wire||!parseMessage(f.data))continue;let p=cleanFamilyMessage(f.data,t+1);p.count>0&&(f.data=p.bytes,f.dirty=!0,d+=p.count,u=!0)}return{bytes:u?encodeMessage(r):e,count:d}}function refreshChildrenIndex(e){if(!e||!Array.isArray(e.children)||!e.childrenIndex)return;let t={};e.children.forEach((e,r)=>{e&&void 0!==e.cardId&&null!==e.cardId&&(t[String(e.cardId)]=r)}),e.childrenIndex=t}function cleanMineJsonObject(e){let t=!1;if(Array.isArray(e)){for(let r of e)cleanMineJsonObject(r)&&(t=!0);return t}if(!e||"object"!=typeof e)return!1;if(111402===e.groupId&&Array.isArray(e.children)){let n=e.children.length;e.children=e.children.filter(e=>{if(!e||"object"!=typeof e)return!0;let t=e.sensorParam&&"object"==typeof e.sensorParam?e.sensorParam:{},r=String(e.title||""),n=String(t.service_name||""),o=String(t.service_label||"");return!(r.includes("会员月卡")||o.includes("会员月卡")||/^商品\d+$/.test(n))}),e.children.length!==n&&(refreshChildrenIndex(e),t=!0)}if(111403===e.groupId&&Array.isArray(e.children)){let o=e.children.length;e.children=e.children.filter(e=>!e||"object"!=typeof e||"PRODUCT"!==String(e.cardType||"")),e.children.length!==o&&(refreshChildrenIndex(e),t=!0)}if(111404===e.groupId&&Array.isArray(e.children))for(let i of e.children){if(!i||!Array.isArray(i.medias))continue;let a=i.medias.length;i.medias=i.medias.filter(e=>{if(!e||"object"!=typeof e)return!0;let t=String(e.caption||""),r=String(e.subCaption||"");return!("买三送一"===t||"全民推荐官"===t||r.includes("视频会员")||r.includes("返现"))}),i.medias.length!==a&&(t=!0)}for(let s of Object.keys(e))cleanMineJsonObject(e[s])&&(t=!0);return t}function rewriteMineJsonFields(e,t=0){if(t>12)return{bytes:e,count:0};let r=parseMessage(e);if(!r)return{bytes:e,count:0};let n=!1,o=0;for(let i of r){if(2!==i.wire)continue;let a=!1;if(i.data.length>=2&&(123===i.data[0]||91===i.data[0])){let s=bytesToUtf8(i.data);if(s)try{let l=JSON.parse(s);cleanMineJsonObject(l)&&(i.data=utf8Bytes(JSON.stringify(l)),i.dirty=!0,n=!0,o++,a=!0)}catch(c){}}if(!a&&parseMessage(i.data)){let u=rewriteMineJsonFields(i.data,t+1);u.count>0&&(i.data=u.bytes,i.dirty=!0,n=!0,o+=u.count)}}return{bytes:n?encodeMessage(r):e,count:o}}function isMinePromotionGroup(e){return!!e&&(!!directCardNameMatches(e,MINE_PROMOTION_NAMES)||directCardJsonMatches(e,e=>{if(!e||"object"!=typeof e)return!1;let t=Number(e.groupId);return!!MINE_PROMOTION_GROUP_IDS.has(t)||"advert"===String((e.trackParam&&"object"==typeof e.trackParam?e.trackParam:{}).department||"").toLowerCase()}))}function cleanMinePayload(e){return removeMatchingNodes(e,(e,t,r)=>5===e&&isMinePromotionGroup(r))}function getHeader(e){let t=$request&&$request.headers||{},r=e.toLowerCase();for(let n of Object.keys(t))if(n.toLowerCase()===r)return String(t[n]);return null}function getRpid(e){return getHeader("rpid")||directFieldAscii(parseMessage(e),5)}try{if($response&&$response.bodyBytes){let e=new Uint8Array($response.bodyBytes),t=getRpid(e),r={bytes:e,count:0};if(EMPTY_RPIDS.has(t)?r=replaceTopField7(e,EMPTY_PAYLOAD):"1000002"===t?r=transformTopField7(e,cleanHomePayload):"1000029"===t?r=transformTopField7(e,cleanWaterfallPayload):"1370126"===t?r=transformTopField7(e,cleanTripBannerPayload):"1370279"===t?r=transformTopField7(e,cleanFamilyMessage):"1011058"===t?r=transformTopField7(e,cleanHistoryPayload):"1100001"===t?r=transformTopField7(e,cleanMinePayload):"1060060"===t&&(r=transformTopField7(e,cleanFlightPayload)),r.count>0&&console.log(`[UmetripAds] rpid=${t}, removed/rewritten=${r.count}`),r.bytes===e||0===r.count)$done();else{let n=r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength);$done({bodyBytes:n})}}else console.log("[UmetripAds V1.5.0] skipped: bodyBytes unavailable"),$done()}catch(o){console.log(`[UmetripAds] error: ${o}`),$done()}"use strict";var PROMOTION_GROUP_STYLES={1009:!0,1040:!0,1077:!0,3021:!0},PROMOTION_PAYLOAD_MARKERS=["/fs/advert/",'"serviceTrack":"advert_','"advertiser"','"advertId"','"adBannerImg"','"adTopImg"','"midBannerImg"','"inBannerImg"','"impressionUrlList"','"clickUrlList"',"/commonModal/",'"weexName":"commonModal"',"/payMember/",'"weexName":"payMember"',"/home-Equity/","historyTripUnlock","dutyfreeNew","免税会员购",];function isObject(e){return null!==e&&"object"==typeof e&&!Array.isArray(e)}function parseObject(e){if(isObject(e))return e;if("string"!=typeof e||0===e.length)return null;try{var t=JSON.parse(e);return isObject(t)?t:null}catch(r){return null}}function payloadText(e){if(!isObject(e))return"";if("string"==typeof e.cardResult)return e.cardResult;if(isObject(e.cardResult))try{return JSON.stringify(e.cardResult)}catch(t){}return""}function hasPromotionMarker(e){if("string"!=typeof e||0===e.length)return!1;for(var t=0;t<PROMOTION_PAYLOAD_MARKERS.length;t+=1)if(-1!==e.indexOf(PROMOTION_PAYLOAD_MARKERS[t]))return!0;return -1!==e.indexOf("memberCardbag")&&-1!==e.indexOf("buyPage")}function isPromotionCard(e){if(!isObject(e))return!1;if(hasPromotionMarker(payloadText(e)))return!0;var t=parseObject(e.cardResult);return!!t&&(!!("string"==typeof t.serviceTrack&&/^advert_/i.test(t.serviceTrack))||void 0!==t.advertId||void 0!==t.advertiser)}function isPromotionGroup(e){return!!isObject(e)&&!!(PROMOTION_GROUP_STYLES[String(e.groupStyle)]||"string"==typeof e.dataSource&&"ADVERT"===e.dataSource.toUpperCase()||"string"==typeof e.businessType&&/(?:advert|marketing|promotion|paymember|member|vip)/i.test(e.businessType))}function cleanGroupList(e,t){if(!Array.isArray(e))return e;for(var r=[],n=0;n<e.length;n+=1){var o=e[n];if(!isObject(o)){r.push(o);continue}if(isPromotionGroup(o)){t.groupsRemoved+=1;continue}if(Array.isArray(o.subGroupList)&&(o.subGroupList=cleanGroupList(o.subGroupList,t)),Array.isArray(o.cardList)){for(var i=o.cardList.length,a=[],s=0;s<o.cardList.length;s+=1)isPromotionCard(o.cardList[s])?t.cardsRemoved+=1:a.push(o.cardList[s]);if(o.cardList=a,i>0&&0===a.length&&(!Array.isArray(o.subGroupList)||0===o.subGroupList.length)){t.groupsRemoved+=1;continue}}r.push(o)}return r}function clearOpenAdvert(e,t){(Array.isArray(e.advertPageInfo)||Object.prototype.hasOwnProperty.call(e,"advertTotalTimeout")||Object.prototype.hasOwnProperty.call(e,"warmStartInterval"))&&(Array.isArray(e.advertPageInfo)&&(t.openAdvertItemsRemoved+=e.advertPageInfo.length,e.advertPageInfo=[]),isObject(e.page)&&Array.isArray(e.page.groupList)&&(t.openAdvertItemsRemoved+=e.page.groupList.length,e.page.groupList=[]),Array.isArray(e.pageIdBlackList)&&(e.pageIdBlackList=[]),"number"==typeof e.advertTotalTimeout&&(e.advertTotalTimeout=0))}function cleanKnownBody(e,t){isObject(e)&&(clearOpenAdvert(e,t),isObject(e.templateService)&&Array.isArray(e.templateService.groupList)&&(e.templateService.groupList=cleanGroupList(e.templateService.groupList,t)),isObject(e.page)&&Array.isArray(e.page.groupList)&&(e.page.groupList=cleanGroupList(e.page.groupList,t)),Object.prototype.hasOwnProperty.call(e,"isShowPop")&&isObject(e.page)&&(e.isShowPop=0),Array.isArray(e.advertDataList)&&(t.advertDataItemsRemoved+=e.advertDataList.length,e.advertDataList=[]),Array.isArray(e.cardCollections)&&Object.prototype.hasOwnProperty.call(e,"isLastPage")&&Object.prototype.hasOwnProperty.call(e,"lastParam")&&(t.waterfallItemsRemoved+=e.cardCollections.length,e.cardCollections=[],e.isLastPage=!0,e.lastParam=""),isObject(e.historyTripCapacity)&&Object.prototype.hasOwnProperty.call(e.historyTripCapacity,"showTripCapacityBar")&&(e.historyTripCapacity.showTripCapacityBar=0,t.capacityBarsHidden+=1),Array.isArray(e.vipShowInfoList)&&(t.vipMarketingItemsRemoved+=e.vipShowInfoList.length,e.vipShowInfoList=[]))}function collectKnownBodies(e){var t=[];return isObject(e)&&(t.push(e),isObject(e.s2cRspBodyWrapPB)&&(isObject(e.s2cRspBodyWrapPB.responsebody)&&t.push(e.s2cRspBodyWrapPB.responsebody),isObject(e.s2cRspBodyWrapPB.responseBody)&&t.push(e.s2cRspBodyWrapPB.responseBody)),isObject(e.presp)&&isObject(e.presp.pdata)&&t.push(e.presp.pdata),isObject(e.responsebody)&&t.push(e.responsebody),isObject(e.responseBody)&&t.push(e.responseBody)),t}function cleanDocument(e){for(var t={groupsRemoved:0,cardsRemoved:0,openAdvertItemsRemoved:0,advertDataItemsRemoved:0,waterfallItemsRemoved:0,capacityBarsHidden:0,vipMarketingItemsRemoved:0},r=collectKnownBodies(e),n=0;n<r.length;n+=1)cleanKnownBody(r[n],t);return{document:e,stats:t}}function transformText(e){try{var t=JSON.parse(e),r=cleanDocument(t);return{ok:!0,body:JSON.stringify(r.document),stats:r.stats}}catch(n){return{ok:!1,body:e,error:String(n)}}}function runQuantumultX(){var e=$response.body,t=transformText(e);if(!t.ok){console.log("Umetrip ad cleanup skipped: "+t.error),$done(e);return}console.log("Umetrip ad cleanup: "+JSON.stringify(t.stats)),$done({body:t.body})}"undefined"!=typeof module&&module.exports&&(module.exports={cleanDocument:cleanDocument,transformText:transformText,isPromotionCard:isPromotionCard,isPromotionGroup:isPromotionGroup});
+const req = $request || {};
+const res = $response || {};
+const headers = req.headers || {};
+function rpidFromUrl(url) {
+  const matched = /[?&]rpid=([^&]+)/i.exec(String(url || ""));
+  return matched ? decodeURIComponent(matched[1]) : "";
+}
+const rpid =
+  String(headers.rpid || headers.Rpid || "").trim() || rpidFromUrl(req.url);
+const EMPTY_PAYLOAD_RESPONSE = ["1000019", "1420002", "1370286", "1430064"];
+const HOME_KEEP_GROUPS = [
+  10277, 10691, 111358, 111411, 111352, 111406, 111407, 111365, 111448
+];
+const HOME_SIGNATURE = [10277, 10691, 111358, 111352, 111411, 111406, 111407];
+const TARGET_GROUPS = [111353, 111435, 111357, 111442, 10673];
+const TARGET_NAMES = /无行程机票直销卡片|发现目的地|本地服务标题|新人券包/;
+const REMOVE_ADVERT_SECTIONS = true;
+const MY_PAGE_GROUPS = [111402, 111403, 111404];
+const DEBUG = true;
+function log(message) {
+  if (DEBUG) console.log("UMETRIP " + message);
+}
+const isUmetripNative = /\/gateway\/api\/umetrip\/native/i.test(String(req.url || ""));
+const bodySize = res.body && res.body.length ? res.body.length : 0;
+if (!isUmetripNative && EMPTY_PAYLOAD_RESPONSE.indexOf(rpid) < 0) {
+  $done({});
+} else if (bodySize > 300000) {
+  log("skip large body: " + rpid + " " + bodySize);
+  $done({});
+} else {
+  const body = res.body;
+  if (!(body instanceof Uint8Array)) {
+    log("body is not Uint8Array (" + typeof body + "); passthrough");
+    $done({});
+  } else {
+    const decoder = new TextDecoder("utf-8");
+    function readVarint(bytes, pos) {
+      let value = 0;
+      let shift = 0;
+      while (pos < bytes.length && shift < 53) {
+        const byte = bytes[pos++];
+        value += (byte & 0x7f) * Math.pow(2, shift);
+        if ((byte & 0x80) === 0) return [value, pos];
+        shift += 7;
+      }
+      throw new Error("Invalid Protobuf varint");
+    }
+    function writeVarint(value) {
+      const out = [];
+      while (value > 127) {
+        out.push((value & 0x7f) | 0x80);
+        value = Math.floor(value / 128);
+      }
+      out.push(value);
+      return out;
+    }
+    function parseFields(bytes) {
+      const fields = [];
+      let pos = 0;
+      while (pos < bytes.length) {
+        const start = pos;
+        let tag;
+        [tag, pos] = readVarint(bytes, pos);
+        const fieldNo = Math.floor(tag / 8);
+        const wireType = tag & 7;
+        if (fieldNo <= 0) throw new Error("Invalid field number");
+        let value;
+        let payloadStart;
+        let payloadEnd;
+        if (wireType === 0) {
+          [value, pos] = readVarint(bytes, pos);
+        } else if (wireType === 1) {
+          pos += 8;
+        } else if (wireType === 2) {
+          let length;
+          [length, pos] = readVarint(bytes, pos);
+          payloadStart = pos;
+          pos += length;
+          payloadEnd = pos;
+        } else if (wireType === 5) {
+          pos += 4;
+        } else {
+          throw new Error("Unsupported Protobuf wire type: " + wireType);
+        }
+        if (pos > bytes.length) throw new Error("Truncated Protobuf field");
+        fields.push({
+          fieldNo,
+          wireType,
+          value,
+          start,
+          end: pos,
+          payloadStart,
+          payloadEnd
+        });
+      }
+      return fields;
+    }
+    function concat(parts) {
+      let total = 0;
+      for (const part of parts) total += part.length;
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const part of parts) {
+        out.set(part, offset);
+        offset += part.length;
+      }
+      return out;
+    }
+    function wrapLengthField(fieldNo, payload) {
+      return concat([
+        new Uint8Array(writeVarint(fieldNo * 8 + 2)),
+        new Uint8Array(writeVarint(payload.length)),
+        payload
+      ]);
+    }
+    function payloadOf(bytes, field) {
+      return bytes.subarray(field.payloadStart, field.payloadEnd);
+    }
+    function emptyPayload(bytes) {
+      const kept = [];
+      for (const field of parseFields(bytes)) {
+        if (field.fieldNo === 7 && field.wireType === 2) {
+          kept.push(wrapLengthField(7, new Uint8Array(0)));
+        } else {
+          kept.push(bytes.subarray(field.start, field.end));
+        }
+      }
+      return concat(kept);
+    }
+    function parseSection(bytes) {
+      let fields;
+      try {
+        fields = parseFields(bytes);
+      } catch (error) {
+        return null;
+      }
+      let groupId = -1;
+      let hasCard = false;
+      let advert = false;
+      for (const field of fields) {
+        if (field.fieldNo === 2 && field.wireType === 0) groupId = field.value;
+        if (
+          (field.fieldNo === 8 || field.fieldNo === 32) &&
+          field.wireType === 2
+        ) {
+          hasCard = true;
+        }
+        if (
+          REMOVE_ADVERT_SECTIONS &&
+          field.fieldNo === 37 &&
+          field.wireType === 2 &&
+          decoder.decode(payloadOf(bytes, field)).trim() === "ADVERT"
+        ) {
+          advert = true;
+        }
+      }
+      if (!hasCard) return null;
+      return { groupId, advert, fields };
+    }
+    function sectionIsTarget(bytes) {
+      const info = parseSection(bytes);
+      if (!info) return false;
+      if (TARGET_GROUPS.indexOf(info.groupId) >= 0) return true;
+      if (info.advert) return true;
+      return TARGET_NAMES.test(decoder.decode(bytes));
+    }
+    function cleanSectionList(bytes, stats) {
+      const fields = parseFields(bytes);
+      const items = [];
+      for (const field of fields) {
+        const isSection = field.fieldNo === 5 && field.wireType === 2;
+        const section = isSection ? payloadOf(bytes, field) : null;
+        const info = isSection ? parseSection(section) : null;
+        if (info) {
+          stats.total++;
+          if (stats.gids.length < 12) stats.gids.push(info.groupId);
+          if (HOME_SIGNATURE.indexOf(info.groupId) >= 0) stats.signature++;
+        }
+        items.push({ field: field, section: section, info: info, isSection: isSection });
+      }
+      const isHome = stats.signature >= 2;
+      const kept = [];
+      for (const item of items) {
+        if (!item.isSection || !item.info) {
+          kept.push(bytes.subarray(item.field.start, item.field.end));
+          continue;
+        }
+        const info = item.info;
+        let remove;
+        if (isHome) {
+          remove =
+            HOME_KEEP_GROUPS.indexOf(info.groupId) < 0 ||
+            (REMOVE_ADVERT_SECTIONS && info.advert);
+        } else {
+          remove =
+            TARGET_GROUPS.indexOf(info.groupId) >= 0 ||
+            (REMOVE_ADVERT_SECTIONS && info.advert) ||
+            TARGET_NAMES.test(decoder.decode(item.section));
+        }
+        if (remove) {
+          stats.removed++;
+          continue;
+        }
+        kept.push(bytes.subarray(item.field.start, item.field.end));
+      }
+      stats.isHome = isHome;
+      return concat(kept);
+    }
+    function cleanPageData(bytes, stats) {
+      const kept = [];
+      for (const field of parseFields(bytes)) {
+        if (field.fieldNo === 2 && field.wireType === 2) {
+          const list = cleanSectionList(payloadOf(bytes, field), stats);
+          kept.push(wrapLengthField(2, list));
+        } else {
+          kept.push(bytes.subarray(field.start, field.end));
+        }
+      }
+      return concat(kept);
+    }
+    function cleanHomeOuter(bytes, stats) {
+      const kept = [];
+      for (const field of parseFields(bytes)) {
+        if (field.fieldNo === 1 && field.wireType === 2) {
+          const pageData = cleanPageData(payloadOf(bytes, field), stats);
+          kept.push(wrapLengthField(1, pageData));
+        } else {
+          kept.push(bytes.subarray(field.start, field.end));
+        }
+      }
+      return concat(kept);
+    }
+    function deepClean(bytes, depth) {
+      const kept = [];
+      let removed = 0;
+      for (const field of parseFields(bytes)) {
+        if (field.wireType !== 2) {
+          kept.push(bytes.subarray(field.start, field.end));
+          continue;
+        }
+        const payload = payloadOf(bytes, field);
+        if (payload.length > 80 && sectionIsTarget(payload)) {
+          removed++;
+          continue;
+        }
+        let sub = 0;
+        let newPayload = payload;
+        if (depth > 0 && payload.length > 80) {
+          const head = payload[0];
+          if (head !== 0x7b && head !== 0x5b && head !== 0x68 && head !== 0x20) {
+            try {
+              const result = deepClean(payload, depth - 1);
+              if (result[1] > 0) {
+                newPayload = result[0];
+                sub = result[1];
+              }
+            } catch (error) {
+              sub = 0;
+            }
+          }
+        }
+        if (sub > 0) {
+          kept.push(wrapLengthField(field.fieldNo, newPayload));
+          removed += sub;
+        } else {
+          kept.push(bytes.subarray(field.start, field.end));
+        }
+      }
+      return [concat(kept), removed];
+    }
+    function moduleShouldBeRemoved(record) {
+      const text = decoder.decode(record);
+      for (const gid of MY_PAGE_GROUPS) {
+        if (text.indexOf('"groupId":' + gid) >= 0) return true;
+        if (text.indexOf('"groupId": ' + gid) >= 0) return true;
+      }
+      return (
+        text.indexOf("会员卡片") >= 0 ||
+        (text.indexOf("我的页") >= 0 && text.indexOf("腰部") >= 0)
+      );
+    }
+    function myPageInner(bytes, stats) {
+      const kept = [];
+      for (const field of parseFields(bytes)) {
+        if (field.fieldNo === 5 && field.wireType === 2) {
+          const record = payloadOf(bytes, field);
+          if (moduleShouldBeRemoved(record)) {
+            stats.removed++;
+            continue;
+          }
+        }
+        kept.push(bytes.subarray(field.start, field.end));
+      }
+      return concat(kept);
+    }
+    function cleanMyPageList(bytes, stats) {
+      const kept = [];
+      for (const field of parseFields(bytes)) {
+        if (field.fieldNo === 11 && field.wireType === 2) {
+          const list = myPageInner(payloadOf(bytes, field), stats);
+          kept.push(wrapLengthField(11, list));
+        } else {
+          kept.push(bytes.subarray(field.start, field.end));
+        }
+      }
+      return concat(kept);
+    }
+    function cleanMyPageOuter(bytes, stats) {
+      const kept = [];
+      for (const field of parseFields(bytes)) {
+        if (field.fieldNo === 1 && field.wireType === 2) {
+          const inner = cleanMyPageList(payloadOf(bytes, field), stats);
+          kept.push(wrapLengthField(1, inner));
+        } else {
+          kept.push(bytes.subarray(field.start, field.end));
+        }
+      }
+      return concat(kept);
+    }
+    function isRelevant(bytes) {
+      if (rpid === "1000002" || rpid === "1100001") return true;
+      const text = decoder.decode(bytes);
+      if (TARGET_NAMES.test(text)) return true;
+      if (REMOVE_ADVERT_SECTIONS && text.indexOf("ADVERT") >= 0) return true;
+      const ids = TARGET_GROUPS.concat(MY_PAGE_GROUPS);
+      for (const id of ids) {
+        if (text.indexOf(String(id)) >= 0) return true;
+      }
+      return false;
+    }
+    if (EMPTY_PAYLOAD_RESPONSE.indexOf(rpid) >= 0) {
+      try {
+        const stripped = emptyPayload(body);
+        log("emptied payload: " + rpid + " " + body.length + " -> " + stripped.length);
+        $done({ body: stripped });
+      } catch (error) {
+        log("empty payload failed; passthrough: " + error);
+        $done({});
+      }
+    } else if (!isRelevant(body)) {
+      $done({});
+    } else {
+      try {
+        const stats = { total: 0, removed: 0, gids: [], signature: 0, isHome: false };
+        const kept = [];
+        let changed = false;
+        let usedDeep = false;
+        for (const field of parseFields(body)) {
+          if (field.fieldNo === 7 && field.wireType === 2) {
+            const payload = payloadOf(body, field);
+            const isMyPage = rpid === "1100001";
+            let newPayload = isMyPage
+              ? cleanMyPageOuter(payload, stats)
+              : cleanHomeOuter(payload, stats);
+            if (!isMyPage && stats.removed === 0) {
+              const result = deepClean(payload, 4);
+              if (result[1] > 0) {
+                newPayload = result[0];
+                stats.removed = result[1];
+                usedDeep = true;
+              }
+            }
+            if (stats.removed > 0) {
+              kept.push(wrapLengthField(7, newPayload));
+              changed = true;
+            } else {
+              kept.push(body.subarray(field.start, field.end));
+            }
+          } else {
+            kept.push(body.subarray(field.start, field.end));
+          }
+        }
+        if (changed || rpid === "1000002" || rpid === "1100001") {
+          log(
+            (rpid === "1100001" ? "my page" : "page " + (rpid || "?")) +
+              ": sections=" +
+              stats.total +
+              (stats.isHome ? " (home)" : "") +
+              " removed=" +
+              stats.removed +
+              (usedDeep ? " (deep)" : "") +
+              (stats.removed === 0 && stats.gids.length
+                ? " gids=" + stats.gids.join(",")
+                : "")
+          );
+        }
+        if (changed) {
+          $done({ body: concat(kept) });
+        } else {
+          $done({});
+        }
+      } catch (error) {
+        log("parse failed; passthrough: " + error);
+        $done({});
+      }
+    }
+  }
+}
