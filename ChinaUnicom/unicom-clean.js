@@ -111,25 +111,20 @@ function cleanHomeFusion(data) {
     floating.advCntList = [];
     changed = true;
   }
-
-  const bottom = data["HomeFusion.bottomLabel"];
-  if (isObject(bottom)) {
-    // Disable the Mall and Benefits tab entries without replacing them with unrelated destinations.
-    ["bottomMallKey", "bottomWealthKey"].forEach(key => {
-      if (key in bottom) {
-        bottom[key] = {
-          bottomStartTime: "2025-01-01 00:00:00",
-          bottomEndTime: "2035-12-31 23:59:59",
-          isLoad: "0",
-          linkUrl: "",
-          miniProgramUrl: "",
-          bottomPicInfoVo: []
-        };
-        changed = true;
-      }
-    });
-  }
+  // Keep the native bottomLabel configuration intact. Removing its destinations
+  // leaves the Benefits tab selectable but renders an empty page.
   return changed;
+}
+
+function cleanHomeJingxuanHtml(html) {
+  if (typeof html !== "string" || !html) return null;
+  const style = '<style id="unicom-clean-home-feed">' +
+    '#loadmon,#app{display:none!important;height:0!important;overflow:hidden!important}' +
+    'html,body{margin:0!important;padding:0!important;height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;background:transparent!important}' +
+    '</style>';
+  const lower = html.toLowerCase();
+  const index = lower.indexOf("</head>");
+  return index >= 0 ? html.slice(0,index) + style + html.slice(index) : style + html;
 }
 
 function cleanNavHome(data) {
@@ -186,6 +181,11 @@ function cleanServiceMarketing(data) {
   const url = ($request && $request.url) || "";
   const body = ($response && $response.body) || "";
   if (!url || !body) return $done({});
+
+  if (url.indexOf("https://img.client.10010.com/homejingxuan12/index.html") === 0) {
+    const html = cleanHomeJingxuanHtml(body);
+    return html ? $done({ body: html }) : $done({});
+  }
 
   if (url.indexOf("https://img.client.10010.com/myinfo12/index.html") === 0) {
     const html = injectMyPageCleanup(body);
