@@ -52,11 +52,11 @@ function cleanHomeFusion(data) {
   if (isObject(bottom)) {
     // 去掉商城、权益等推广型底部入口，保留其余基础导航。
     if ("bottomMallKey" in bottom) {
-      bottom.bottomMallKey = null;
+      bottom.bottomMallKey = { isLoad: "0", linkUrl: "", miniProgramUrl: "", bottomPicInfoVo: [] };
       changed = true;
     }
     if ("bottomWealthKey" in bottom) {
-      bottom.bottomWealthKey = null;
+      bottom.bottomWealthKey = { isLoad: "0", linkUrl: "", miniProgramUrl: "", bottomPicInfoVo: [] };
       changed = true;
     }
   }
