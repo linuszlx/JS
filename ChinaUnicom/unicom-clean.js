@@ -111,20 +111,37 @@ function cleanHomeFusion(data) {
     floating.advCntList = [];
     changed = true;
   }
-  // Keep the native bottomLabel configuration intact. Removing its destinations
-  // leaves the Benefits tab selectable but renders an empty page.
-  return changed;
-}
 
-function cleanHomeJingxuanHtml(html) {
-  if (typeof html !== "string" || !html) return null;
-  const style = '<style id="unicom-clean-home-feed">' +
-    '#loadmon,#app{display:none!important;height:0!important;overflow:hidden!important}' +
-    'html,body{margin:0!important;padding:0!important;height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;background:transparent!important}' +
-    '</style>';
-  const lower = html.toLowerCase();
-  const index = lower.indexOf("</head>");
-  return index >= 0 ? html.slice(0,index) + style + html.slice(index) : style + html;
+  const bottom = data["HomeFusion.bottomLabel"];
+  if (isObject(bottom)) {
+    // Match Tag36: replace Benefits with the official Unicom customer-service mini program.
+    bottom.bottomWealthKey = {
+      bottomStartTime: "2025-01-01 00:00:00",
+      bottomEndTime: "2035-12-31 23:59:59",
+      isLoad: "1",
+      linkUrl: "https://edop_unicom?appid=edop_unicom_3652df63&publishType=2&path=index.html",
+      miniProgramUrl: "https://edop_unicom?appid=edop_unicom_3652df63&publishType=2&path=index.html",
+      pageType: "2",
+      bottomPicInfoVo: [
+        {
+          arrangementType: "0",
+          iconUrl: "https://img.client.10010.com/unicompure/tab_kefu_unsel.png?v=2",
+          indexType: "0",
+          title: "通通客服",
+          typeName: "点击前"
+        },
+        {
+          arrangementType: "0",
+          iconUrl: "https://img.client.10010.com/unicompure/tab_kefu_sel.png?v=2",
+          indexType: "1",
+          title: "通通客服",
+          typeName: "点击后"
+        }
+      ]
+    };
+    changed = true;
+  }
+  return changed;
 }
 
 function cleanNavHome(data) {
@@ -181,11 +198,6 @@ function cleanServiceMarketing(data) {
   const url = ($request && $request.url) || "";
   const body = ($response && $response.body) || "";
   if (!url || !body) return $done({});
-
-  if (url.indexOf("https://img.client.10010.com/homejingxuan12/index.html") === 0) {
-    const html = cleanHomeJingxuanHtml(body);
-    return html ? $done({ body: html }) : $done({});
-  }
 
   if (url.indexOf("https://img.client.10010.com/myinfo12/index.html") === 0) {
     const html = injectMyPageCleanup(body);
