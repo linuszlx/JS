@@ -134,7 +134,7 @@ function cleanMyPageHtml(html) {
     'function sweep(){var root=document.querySelector(".mypage");if(!root)return;' +
     'Array.prototype.slice.call(root.children||[]).forEach(function(el){' +
     'if(!el||el.id==="myPackage"||el.classList.contains("allbox"))return;' +
-    'var t=(el.innerText||el.textContent||"").replace(/\\s+/g,"");' +
+    'var t=(el.innerText||el.textContent||"").replace(/\s+/g,"");' +
     'if(/加赠至|爱奇艺|腾讯VIP|B站|任你选/.test(t)||/我的设备|换机享补贴/.test(t)||' +
     '/我的钱包|话费优惠|话费立减|借钱/.test(t)||' +
     '/享数码好物|手机特惠|至高享千元|流量特惠|1元1GB|宽带办理|选靓号/.test(t)||' +
@@ -143,10 +143,10 @@ function cleanMyPageHtml(html) {
     'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",sweep);else sweep();' +
     'var mo=new MutationObserver(sweep);mo.observe(document.documentElement,{childList:true,subtree:true});' +
     'setTimeout(sweep,300);setTimeout(sweep,1000);setTimeout(sweep,2500);})();</script>';
-  if (/<\\/head>/i.test(html)) return html.replace(/<\\/head>/i, snippet + "</head>");
-  return snippet + html;
+  const lower = html.toLowerCase();
+  const headEnd = lower.indexOf("</head>");
+  return headEnd >= 0 ? html.slice(0, headEnd) + snippet + html.slice(headEnd) : snippet + html;
 }
-
 (function main() {
   const url = ($request && $request.url) || "";
   const body = ($response && $response.body) || "";
@@ -154,7 +154,7 @@ function cleanMyPageHtml(html) {
 
 
   // 我的页面：保留套餐与基础业务入口，隐藏营销横幅、设备推荐、钱包借贷、推广宫格及积分推荐。
-  if (/^https:\\/\\/img\\.client\\.10010\\.com\\/myinfo12\\/index\\.html(?:\\?|$)/i.test(url)) {
+  if (url.indexOf("https://img.client.10010.com/myinfo12/index.html") === 0) {
     const html = cleanMyPageHtml(body);
     return html ? $done({ body: html }) : $done({});
   }
