@@ -100,48 +100,36 @@ function cleanIndexConfig(data) {
 
 function cleanHomeFusion(data) {
   if (!isObject(data)) return false;
-  let changed = false;
-  const background = data["HomeFusion.backGroundQuery"];
-  if (isObject(background) && Array.isArray(background.result)) {
-    background.result = [];
-    changed = true;
-  }
-  const floating = data["HomeFusion.fuchuangAdv_A8"];
-  if (isObject(floating) && Array.isArray(floating.advCntList)) {
-    floating.advCntList = [];
-    changed = true;
-  }
-
   const bottom = data["HomeFusion.bottomLabel"];
-  if (isObject(bottom)) {
-    // Match Tag36: replace Benefits with the official Unicom customer-service mini program.
-    bottom.bottomWealthKey = {
-      bottomStartTime: "2025-01-01 00:00:00",
-      bottomEndTime: "2035-12-31 23:59:59",
-      isLoad: "1",
-      linkUrl: "https://edop_unicom?appid=edop_unicom_3652df63&publishType=2&path=index.html",
-      miniProgramUrl: "https://edop_unicom?appid=edop_unicom_3652df63&publishType=2&path=index.html",
-      pageType: "2",
-      bottomPicInfoVo: [
-        {
-          arrangementType: "0",
-          iconUrl: "https://img.client.10010.com/unicompure/tab_kefu_unsel.png?v=2",
-          indexType: "0",
-          title: "通通客服",
-          typeName: "点击前"
-        },
-        {
-          arrangementType: "0",
-          iconUrl: "https://img.client.10010.com/unicompure/tab_kefu_sel.png?v=2",
-          indexType: "1",
-          title: "通通客服",
-          typeName: "点击后"
-        }
-      ]
-    };
-    changed = true;
-  }
-  return changed;
+  if (!isObject(bottom)) return false;
+
+  // Keep the homepage service tiles and content above "流量专区" intact.
+  // Only replace the Benefits tab with the same customer-service entry used by Tag36.
+  bottom.bottomWealthKey = {
+    bottomStartTime: "2025-01-01 00:00:00",
+    bottomEndTime: "2035-12-31 23:59:59",
+    isLoad: "1",
+    linkUrl: "https://edop_unicom?appid=edop_unicom_3652df63&publishType=2&path=index.html",
+    miniProgramUrl: "https://edop_unicom?appid=edop_unicom_3652df63&publishType=2&path=index.html",
+    pageType: "2",
+    bottomPicInfoVo: [
+      {
+        arrangementType: "0",
+        iconUrl: "https://img.client.10010.com/unicompure/tab_kefu_unsel.png?v=2",
+        indexType: "0",
+        title: "通通客服",
+        typeName: "点击前"
+      },
+      {
+        arrangementType: "0",
+        iconUrl: "https://img.client.10010.com/unicompure/tab_kefu_sel.png?v=2",
+        indexType: "1",
+        title: "通通客服",
+        typeName: "点击后"
+      }
+    ]
+  };
+  return true;
 }
 
 function cleanNavHome(data) {
