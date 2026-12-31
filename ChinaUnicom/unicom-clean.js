@@ -1,110 +1,52 @@
 /*
- * 中国联通轻量净化脚本（Surge）
- * 仅处理首页营销内容与推广导航，不涉及签到、账号抓取或设置面板。
+ * China Unicom lightweight cleanup for Surge
+ * Adapted from the public interface-cleaning approach of Tag36.
+ * No sign-in automation, account capture, settings panel or image replacement.
  */
-
-function parseJSON(text) {
-  try { return JSON.parse(text); } catch (_) { return null; }
-}
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function cleanIndexConfig(data) {
-  if (!isObject(data) || !isObject(data.data)) return false;
-  const d = data.data;
-
-  // 首页顶部仅保留首页入口，关闭附近/闪送等营销入口。
-  d.indexHeadTabOpenFlag = false;
-  if (isObject(d.indexHeadTab) && Array.isArray(d.indexHeadTab.tabCfgArray)) {
-    d.indexHeadTab.tabCfgArray = d.indexHeadTab.tabCfgArray.filter(
-      item => isObject(item) && item.title === "首页"
-    );
-  }
-
-  // 隐藏首页购物/营销频道栏。
-  d.indexSelectedTabOpenFlag = false;
-  if (isObject(d.indexSelectedTab)) {
-    d.indexSelectedTab.tabCfgArray = [];
-  }
-
-  return true;
+function parseJSON(text) {
+  try { return JSON.parse(text); } catch (_) { return null; }
 }
 
-function cleanHomeFusion(data) {
-  if (!isObject(data)) return false;
-  let changed = false;
+function injectMyPageCleanup(html) {
+  if (typeof html !== "string" || !html) return null;
 
-  const background = data["HomeFusion.backGroundQuery"];
-  if (isObject(background) && Array.isArray(background.result)) {
-    background.result = [];
-    changed = true;
-  }
+  const style = '<style id="unicom-clean-my-style">' +
+    '.unicom-clean-hide{display:none!important}' +
+    '.mypage>:not(#myPackage):not(.allbox):not([data-unicom-keep]){display:none!important}' +
+    '</style>';
 
-  const floating = data["HomeFusion.fuchuangAdv_A8"];
-  if (isObject(floating) && Array.isArray(floating.advCntList)) {
-    floating.advCntList = [];
-    changed = true;
-  }
+  const script = '<script>(function(){' +
+    'function sweep(){' +
+      'var root=document.querySelector(".mypage");if(!root)return;' +
+      'var children=Array.prototype.slice.call(root.children||[]);' +
+      'children.forEach(function(el){' +
+        'if(!el||el.id==="myPackage"||(el.classList&&el.classList.contains("allbox")))return;' +
+        'var text=(el.innerText||el.textContent||"").replace(/\\s+/g,"");' +
+        'if(text.indexOf("我的订单")>=0){el.setAttribute("data-unicom-keep","1");' +
+          'var nodes=el.querySelectorAll("div,span,a,p");' +
+          'for(var i=0;i<nodes.length;i++){' +
+            'var t=(nodes[i].textContent||"").replace(/\\s+/g,"");' +
+            'if(/^(领话费|领会员|领福利|送会员|送话费|话费券|优惠券|特惠套餐)>?$/.test(t))nodes[i].classList.add("unicom-clean-hide");' +
+          '}' +
+        '}' +
+      '});' +
+    '}' +
+    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",sweep);else sweep();' +
+    'var observer=new MutationObserver(sweep);' +
+    'observer.observe(document.documentElement,{childList:true,subtree:true});' +
+    'setTimeout(sweep,300);setTimeout(sweep,1000);setTimeout(sweep,2500);' +
+  '})();</script>';
 
-  const bottom = data["HomeFusion.bottomLabel"];
-  if (isObject(bottom)) {
-    // 去掉商城、权益等推广型底部入口，保留其余基础导航。
-    if ("bottomMallKey" in bottom) {
-      bottom.bottomMallKey = { isLoad: "0", linkUrl: "", miniProgramUrl: "", bottomPicInfoVo: [] };
-      changed = true;
-    }
-    if ("bottomWealthKey" in bottom) {
-      bottom.bottomWealthKey = { isLoad: "0", linkUrl: "", miniProgramUrl: "", bottomPicInfoVo: [] };
-      changed = true;
-    }
-  }
-
-  return changed;
+  const snippet = style + script;
+  const lower = html.toLowerCase();
+  const index = lower.indexOf("</head>");
+  return index >= 0 ? html.slice(0, index) + snippet + html.slice(index) : snippet + html;
 }
-
-function cleanNavHome(data) {
-  if (!isObject(data) || !isObject(data.datas)) return false;
-  const items = data.datas.homeTopMenuItems;
-  if (!Array.isArray(items)) return false;
-
-  const filtered = items.filter(item => {
-    if (!isObject(item)) return false;
-    const name = String(item.menuName || "").trim();
-    return !["通通", "签到", "客服"].includes(name);
-  });
-
-  if (filtered.length === items.length) return false;
-  data.datas.homeTopMenuItems = filtered;
-  return true;
-}
-
-function cleanEmptyPromoList(data) {
-  if (!isObject(data)) return false;
-  let changed = false;
-  if (isObject(data.data)) {
-    const d = data.data;
-    ["central", "top", "listOMOInfo", "topList", "bottomList"].forEach(key => {
-      if (Array.isArray(d[key])) {
-        d[key] = [];
-        changed = true;
-      }
-    });
-    ["carouselFlag", "fallbackShowFlag", "homeShowFlag", "myShowFlag", "searchShowFlag"].forEach(key => {
-      if (key in d) {
-        d[key] = false;
-        changed = true;
-      }
-    });
-  }
-  if (Array.isArray(data.data)) {
-    data.data = [];
-    changed = true;
-  }
-  return changed;
-}
-
 
 function cleanAccountList(data) {
   if (!isObject(data) || !isObject(data.adv) || !isObject(data.adv.startup_adv)) return false;
@@ -123,90 +65,167 @@ function cleanClientConfig(data) {
   dto.adMaxTime = "0";
   dto.homePopUpUrl = "";
   dto.dailyLotteryIsShow = "0";
+  dto.woKouLingOpen = "0";
   data.DTO = JSON.stringify(dto);
   return true;
 }
 
-function cleanMyPageHtml(html) {
-  if (typeof html !== "string" || !html) return null;
-  const snippet = '<style id="unicom-my-clean">.unicom-hide-promo{display:none!important}</style>' +
-    '<script>(function(){' +
-    'function sweep(){var root=document.querySelector(".mypage");if(!root)return;' +
-    'Array.prototype.slice.call(root.children||[]).forEach(function(el){' +
-    'if(!el||el.id==="myPackage"||el.classList.contains("allbox"))return;' +
-    'var t=(el.innerText||el.textContent||"").replace(/\s+/g,"");' +
-    'if(/加赠至|爱奇艺|腾讯VIP|B站|任你选/.test(t)||/我的设备|换机享补贴/.test(t)||' +
-    '/我的钱包|话费优惠|话费立减|借钱/.test(t)||' +
-    '/享数码好物|手机特惠|至高享千元|流量特惠|1元1GB|宽带办理|选靓号/.test(t)||' +
-    '/可用积分|积分兑好物|积分当钱花/.test(t)||/我的彩铃|更多精彩/.test(t)){' +
-    'el.classList.add("unicom-hide-promo");}});}' +
-    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",sweep);else sweep();' +
-    'var mo=new MutationObserver(sweep);mo.observe(document.documentElement,{childList:true,subtree:true});' +
-    'setTimeout(sweep,300);setTimeout(sweep,1000);setTimeout(sweep,2500);})();</script>';
-  const lower = html.toLowerCase();
-  const headEnd = lower.indexOf("</head>");
-  return headEnd >= 0 ? html.slice(0, headEnd) + snippet + html.slice(headEnd) : snippet + html;
+function cleanIndexConfig(data) {
+  if (!isObject(data) || !isObject(data.data)) return false;
+  const d = data.data;
+  data.cacheTime = "0";
+  d.kaiPingShowFlag = "0";
+  d.blackBarOpenFlag = false;
+  d.blackBarUrl = "";
+  d.badgeText = "";
+  d.signImg = "";
+  d.signedImg = "";
+  d.signDiffImg = "";
+  d.signUrl = "";
+
+  if (isObject(d.indexHeadTab)) {
+    d.indexHeadTab.img = "";
+    if (Array.isArray(d.indexHeadTab.tabCfgArray)) {
+      d.indexHeadTab.tabCfgArray = d.indexHeadTab.tabCfgArray.filter(
+        item => isObject(item) && item.title === "首页"
+      );
+    }
+  }
+  d.indexHeadTabOpenFlag = false;
+
+  if (isObject(d.indexSelectedTab)) d.indexSelectedTab.tabCfgArray = [];
+  d.indexSelectedTabOpenFlag = false;
+  return true;
 }
+
+function cleanHomeFusion(data) {
+  if (!isObject(data)) return false;
+  let changed = false;
+  const background = data["HomeFusion.backGroundQuery"];
+  if (isObject(background) && Array.isArray(background.result)) {
+    background.result = [];
+    changed = true;
+  }
+  const floating = data["HomeFusion.fuchuangAdv_A8"];
+  if (isObject(floating) && Array.isArray(floating.advCntList)) {
+    floating.advCntList = [];
+    changed = true;
+  }
+
+  const bottom = data["HomeFusion.bottomLabel"];
+  if (isObject(bottom)) {
+    // Disable the Mall and Benefits tab entries without replacing them with unrelated destinations.
+    ["bottomMallKey", "bottomWealthKey"].forEach(key => {
+      if (key in bottom) {
+        bottom[key] = {
+          bottomStartTime: "2025-01-01 00:00:00",
+          bottomEndTime: "2035-12-31 23:59:59",
+          isLoad: "0",
+          linkUrl: "",
+          miniProgramUrl: "",
+          bottomPicInfoVo: []
+        };
+        changed = true;
+      }
+    });
+  }
+  return changed;
+}
+
+function cleanNavHome(data) {
+  if (!isObject(data) || !isObject(data.datas) || !Array.isArray(data.datas.homeTopMenuItems)) return false;
+  const old = data.datas.homeTopMenuItems;
+  data.datas.homeTopMenuItems = old.filter(item => {
+    if (!isObject(item)) return false;
+    const name = String(item.menuName || "").trim();
+    return name !== "通通" && name !== "签到" && name !== "客服";
+  });
+  return data.datas.homeTopMenuItems.length !== old.length;
+}
+
+function cleanPromoResponse(data, kind) {
+  if (!isObject(data)) return false;
+  data.cacheTime = "0";
+  if (kind === "exclusive" || kind === "waterfall") {
+    data.respCode = "9999";
+    data.respMessage = "";
+    data.data = null;
+    return true;
+  }
+  const d = data.data;
+  if (!isObject(d)) return false;
+  if (kind === "omo") {
+    d.omoOpenFlag = "0";
+    d.omoStarRateOpenFlag = false;
+    d.useNewGoodsFlag = false;
+    d.queryOMOHotRecommendDataFlag = false;
+    d.deviceBlackShowFlag = false;
+    d.listOMOInfo = [];
+  } else if (kind === "activity") {
+    d.carouselFlag = false;
+    d.fallbackShowFlag = false;
+    d.homeShowFlag = false;
+    d.myShowFlag = false;
+    d.searchShowFlag = false;
+    d.central = [];
+    d.top = [];
+  }
+  return true;
+}
+
+function cleanServiceMarketing(data) {
+  if (!isObject(data) || !isObject(data.data)) return false;
+  data.data.hiddenTop = true;
+  data.data.hiddenBottom = true;
+  data.data.topList = [];
+  data.data.bottomList = [];
+  return true;
+}
+
 (function main() {
   const url = ($request && $request.url) || "";
   const body = ($response && $response.body) || "";
   if (!url || !body) return $done({});
 
-
-  // 我的页面：保留套餐与基础业务入口，隐藏营销横幅、设备推荐、钱包借贷、推广宫格及积分推荐。
   if (url.indexOf("https://img.client.10010.com/myinfo12/index.html") === 0) {
-    const html = cleanMyPageHtml(body);
+    const html = injectMyPageCleanup(body);
     return html ? $done({ body: html }) : $done({});
   }
 
-  // 开屏广告数据：清空启动广告列表与开屏配置。
-  if (/\\/mobileService\\/customer\\/accountListData\\.htm(?:\\?|$)/i.test(url)) {
-    const data = parseJSON(body);
-    if (data && cleanAccountList(data)) return $done({ body: JSON.stringify(data) });
-    return $done({});
-  }
-  if (/\\/mobileService\\/customer\\/getclientconfig\\.htm(?:\\?|$)/i.test(url)) {
-    const data = parseJSON(body);
-    if (data && cleanClientConfig(data)) return $done({ body: JSON.stringify(data) });
-    return $done({});
-  }
-
-  // 活动弹窗接口：返回空结果。
-  if (/\/mobileService\/activity\/homePopUpActivityNew\.htm(?:\?|$)/i.test(url)) {
-    return $done({ body: JSON.stringify({ status: "9999", msg: "", data: null }) });
-  }
-  if (/\/activityRecharge\d*\/pop\/queryPopInfo(?:\?|$)/i.test(url)) {
-    return $done({ body: JSON.stringify({ code: "0201", desc: "" }) });
-  }
-
-  const data = parseJSON(body);
-  if (!data) return $done({});
-
+  let data = null;
   let changed = false;
-  if (/\/clientIndex\/api\/v1\/index\/queryIndexCfig(?:\/|\?|$)/i.test(url)) {
-    changed = cleanIndexConfig(data);
-  } else if (/\/clientIndex\/homefusion\/fuInter(?:\?|$)/i.test(url)) {
-    changed = cleanHomeFusion(data);
-  } else if (/\/clientIndex\/v1\/api\/navHome(?:\?|$)/i.test(url)) {
-    changed = cleanNavHome(data);
-  } else if (/\/clientIndex\/api\/v1\/index\/(queryIndexExclusiveOffers|queryOMO|queryIndexWaterfall)(?:\/|\?|$)/i.test(url)) {
-    changed = cleanEmptyPromoList(data);
-    if (!changed) {
-      data.data = null;
-      changed = true;
-    }
-  } else if (/\/clientIndex\/v1\/api\/query517Active(?:\?|$)/i.test(url)) {
-    changed = cleanEmptyPromoList(data);
-  } else if (/\/mobileserviceNine\/api\/v1\/homeService\/getServiceHomeMarketingBits(?:\?|$)/i.test(url)) {
-    if (isObject(data.data)) {
-      data.data.hiddenTop = true;
-      data.data.hiddenBottom = true;
-      data.data.topList = [];
-      data.data.bottomList = [];
-      changed = true;
-    }
-  } else if (/\/getDataFromService\?.*methodType=topAdGet/i.test(url)) {
-    if (Array.isArray(data.data)) {
+
+  if (url.indexOf("/mobileService/customer/accountListData.htm") >= 0) {
+    data = parseJSON(body);
+    changed = cleanAccountList(data);
+  } else if (url.indexOf("/mobileService/customer/getclientconfig.htm") >= 0) {
+    data = parseJSON(body);
+    changed = cleanClientConfig(data);
+  } else if (url.indexOf("/mobileService/activity/homePopUpActivityNew.htm") >= 0) {
+    return $done({ body: JSON.stringify({ status: "9999", msg: "", data: null }) });
+  } else if (url.indexOf("/activityRecharge2026/pop/queryPopInfo") >= 0) {
+    return $done({ body: JSON.stringify({ code: "0201", desc: "" }) });
+  } else {
+    data = parseJSON(body);
+    if (!data) return $done({});
+
+    if (url.indexOf("/clientIndex/api/v1/index/queryIndexCfig") >= 0) {
+      changed = cleanIndexConfig(data);
+    } else if (url.indexOf("/clientIndex/homefusion/fuInter") >= 0) {
+      changed = cleanHomeFusion(data);
+    } else if (url.indexOf("/clientIndex/v1/api/navHome") >= 0) {
+      changed = cleanNavHome(data);
+    } else if (url.indexOf("/clientIndex/api/v1/index/queryIndexExclusiveOffers") >= 0) {
+      changed = cleanPromoResponse(data, "exclusive");
+    } else if (url.indexOf("/clientIndex/api/v1/index/queryOMO") >= 0) {
+      changed = cleanPromoResponse(data, "omo");
+    } else if (url.indexOf("/clientIndex/api/v1/index/queryIndexWaterfall") >= 0) {
+      changed = cleanPromoResponse(data, "waterfall");
+    } else if (url.indexOf("/clientIndex/v1/api/query517Active") >= 0) {
+      changed = cleanPromoResponse(data, "activity");
+    } else if (url.indexOf("/mobileserviceNine/api/v1/homeService/getServiceHomeMarketingBits") >= 0) {
+      changed = cleanServiceMarketing(data);
+    } else if (url.indexOf("methodType=topAdGet") >= 0 && Array.isArray(data.data)) {
       data.data = [];
       changed = true;
     }
